@@ -167,8 +167,41 @@ INSERT INTO Wallets (patient_id, balance, status) VALUES
 (2, 50000.00, 'Active'),     -- Test Case 3: Cháy ví (Chỉ có 50k, không đủ khám 200k)
 (3, 1000000.00, 'Inactive'); -- Test Case 2: Nhiều tiền nhưng thẻ bị khóa
 
+DELIMITER //
+CREATE PROCEDURE CancelAppointment(IN p_appointment_id INT)
+BEGIN
+-- Cập nhật trạng thái lịch khám thành "Đã hủy"
+UPDATE Appointments
+SET status =
+'Cancelled'
+WHERE appointment_id = p_appointment_id;
+END //
+DELIMITER;
+-- 1. Câu lệnh tái hiện lỗi hệ thống
+-- appointment_id = 105 đang có trạng thái 'Completed'
+-- nhưng vẫn bị hủy do procedure cũ không kiểm tra trạng thái
 
+CALL CancelAppointment(105);
+
+-- ---------------------------------------------------------
+-- 2. Giải thích nguyên nhân
+-- Procedure cũ chỉ thực hiện UPDATE trực tiếp mà không kiểm tra
+-- trạng thái (status) của lịch hẹn.
+-- Do đó, mọi lịch (kể cả 'Completed') đều có thể bị chuyển sang
+-- 'Cancelled', gây sai lệch dữ liệu.
+-- ---------------------------------------------------------
+
+-- 1. Xóa thủ tục cũ
 DROP PROCEDURE IF EXISTS CancelAppointment;
+
+-- ---------------------------------------------------------
+-- 2. Tạo lại thủ tục đúng logic nghiệp vụ
+-- Quy tắc:
+-- + Chỉ cho phép hủy khi status = 'Pending'
+-- + Nếu không tồn tại → báo lỗi
+-- + Nếu không phải Pending → không cho hủy
+-- + Nếu hợp lệ → cập nhật thành 'Cancelled'
+-- ---------------------------------------------------------
 
 DELIMITER $$
 
@@ -176,30 +209,41 @@ CREATE PROCEDURE CancelAppointment(IN p_appointment_id INT)
 BEGIN
     DECLARE v_status VARCHAR(20);
 
+    -- Lấy trạng thái hiện tại của lịch hẹn
     SELECT status INTO v_status
     FROM Appointments
     WHERE appointment_id = p_appointment_id;
 
+    -- Trường hợp 1: Không tồn tại lịch hẹn
     IF v_status IS NULL THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Appointment does not exist';
+    
+        SELECT 'Loi: Lich hen khong ton tai' AS message;
 
+    -- Trường hợp 2: Không phải trạng thái Pending
     ELSEIF v_status <> 'Pending' THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Only Pending appointments can be cancelled';
+    
+        SELECT 'Loi: Chi duoc huy lich Pending' AS message;
 
+    -- Trường hợp 3: Hợp lệ → thực hiện hủy
     ELSE
+    
         UPDATE Appointments
         SET status = 'Cancelled'
         WHERE appointment_id = p_appointment_id;
+
+        SELECT 'Huy lich thanh cong' AS message;
+
     END IF;
 
 END $$
 
 DELIMITER ;
 
--- OK (Pending → Cancelled)
+-- Test 1: Thành công (Pending → Cancelled)
 CALL CancelAppointment(104);
 
--- ERROR (Completed → không được hủy)
+-- Test 2: Lỗi (Completed → không được hủy)
 CALL CancelAppointment(105);
+
+-- Test 3: Lỗi (không tồn tại)
+CALL CancelAppointment(999);

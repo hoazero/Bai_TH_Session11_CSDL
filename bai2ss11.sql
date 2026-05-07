@@ -167,8 +167,14 @@ INSERT INTO Wallets (patient_id, balance, status) VALUES
 (2, 50000.00, 'Active'),     -- Test Case 3: Cháy ví (Chỉ có 50k, không đủ khám 200k)
 (3, 1000000.00, 'Inactive'); -- Test Case 2: Nhiều tiền nhưng thẻ bị khóa
 
-
-
+DELIMITER //
+CREATE PROCEDURE AddInventory(IN p_item_id INT, IN p_quantity INT)
+BEGIN
+UPDATE Inventory
+SET stock_quantity = stock_quantity + p_quantity
+WHERE item_id = p_item_id;
+END //
+DELIMITER;
 
 -- 1. Xóa procedure cũ (nếu tồn tại)
 DROP PROCEDURE IF EXISTS AddInventory;
